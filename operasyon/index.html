@@ -1605,7 +1605,8 @@ const presentOf = (id,d)=>{ const r=dailyOf(id,d); return HYB.present(r) ? (r.ho
 function renderPuan(){
   const el=$("tabPuan"); const day=S.puanDay;
   const audit = isAdmin() ? HYB.audit(S.scores.map(s=>({rater:s.rater_id, ratee:s.ratee_id, day:s.day, score:s.score, mark:s.mark, comment:s.comment})), presentOf, memName, day) : "";
-  if(!S.me){ el.innerHTML=`<h2>Ekip Puanı</h2>${audit}<div class="empty">${isAdmin()?"Yönetici hesabı bir ekip üyesine bağlı değil; puanlama ekip üyeleri içindir. Puan raporu Pano'da.":"Hesabın bir ekip üyesine bağlı değil."}</div>`; return; }
+  if(!S.me){ const own=(S.myPages||[]).find(p=>p.own);
+    el.innerHTML=`<h2>Ekip Puanı</h2>${own?`<div class="card" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between"><div style="min-width:0;flex:1 1 220px"><b>Ekibe puanını kendi sayfandan verirsin.</b><div class="note" style="margin:4px 0 0">${esc(pageLbl(own))} → ⭐ Puan ver</div></div><a class="btn" style="width:auto;margin:0;text-decoration:none" href="/${encodeURIComponent(own.k)}/#puan">⭐ Puan ver</a></div>`:""}${audit}<div class="empty">${own?"Puan raporu Pano'da.":isAdmin()?"Yönetici hesabı bir ekip üyesine bağlı değil; puanlama ekip üyeleri içindir. Puan raporu Pano'da.":"Hesabın bir ekip üyesine bağlı değil."}</div>`; return; }
   if(noScore(S.me)){ el.innerHTML=`<h2>Ekip Puanı</h2><div class="empty">Uzaktan çalıştığın için puan vermiyorsun ve sana puan verilmiyor.</div>`; return; }
   if(noGive(S.me)){ el.innerHTML=`<h2>Ekip Puanı</h2><div class="empty">Şu an ekip puanı vermiyorsun.</div>`; return; }
   const others0 = S.members.filter(m=>workedOn(m,day) && !isPuanciM(m)).sort((a,b)=>(a.sort||0)-(b.sort||0)).filter(x=>x.id!==S.me.id && canRateL(S.me.id,x));
