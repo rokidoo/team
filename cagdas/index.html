@@ -647,7 +647,7 @@ function closeModal(){ $("modalHost").innerHTML=""; }
 function modal(html){ $("modalHost").innerHTML=`<div class="modal" id="mBack"><div class="box">${html}</div></div>`; $("mBack").addEventListener("click",e=>{ if(e.target.id==="mBack") closeModal(); }); }
 
 /* ---------- durum ---------- */
-const S = { me:null, profile:null, owner:null, ownerName:PAGE.short, isAdmin:false, day:trToday(), tab:"gun", blocks:[], logs:[], tasks:[], pday:trToday(), P:null };
+const S = { me:null, profile:null, owner:null, ownerName:PAGE.short, isAdmin:false, day:trToday(), tab:(location.hash==="#puan"?"puan":"gun"), blocks:[], logs:[], tasks:[], pday:trToday(), P:null };
 const canEdit = ()=>S.isAdmin || S.me?.id===S.owner;
 
 /* ---------- veri ---------- */
