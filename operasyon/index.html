@@ -1098,10 +1098,41 @@ function openViewModal(){
    Günlük mesai = 18:00 sonrası kalınan − geç gelme − erken çıkma − saate yansımayan izin.
    İzin geç gelme/erken çıkmayı anlatıyorsa bir kez düşülür. Pazar: çalışılan tüm süre, ×1,5.
    Ay içindeki günler birbirini götürür. Ücret = saatlik × (normal + pazar × 1,5). */
+/* Çıkış saati kuralı (1 Aralık 2026): hafta içi giriş yazılıp çıkış yazılmayan geçmiş gün YARIM GÜN sayılır
+   (mesaide 4 sa 30 dk eksik, doldurmada 0,5). Sıralamadaki "zamanında" = tam gün: 09:10'a kadar giriş ve
+   17:50'den sonra çıkış (izin yazılan günde erken çıkış sayılmaz). Unutulan çıkış ertesi gün (pazartesi ise
+   cumartesi dahil) yönetime gerek kalmadan, sadece çıkış alanı olarak yazılabilir. */
+const OUT_RULE="2026-12-01", OUT_MIN=17*60+50, HALF_DAY=270;
+const outMissing=r=>!!(r&&r.in_time&&!r.out_time&&!r.absent&&r.day>=OUT_RULE&&r.day<trToday()&&dow(r.day)!==0);
+const fullDayOk=r=>{ const i=mins(r?.in_time); if(i==null||i>LATE_MIN) return false; if(r.day<OUT_RULE||r.day>=trToday()||(+r.leave_min||0)>0) return true; const o=mins(r.out_time); return o!=null&&o>=OUT_MIN; };
+const lateOutStart=()=>addDays(trToday(), dow(trToday())===1?-2:-1);
+const lateOutOpen=r=>outMissing(r)&&r.day>=lateOutStart();
+// Günüm: dünkü eksik çıkış kartı + bugünkü hatırlatma
+function cikisHtml(rows, cur, day){
+  const open=rows.filter(lateOutOpen).sort((a,b)=>a.day<b.day?-1:1);
+  let h=open.map(x=>`<div class="lockbar" style="background:var(--orange-s)">⏰ <b>${trDateW(x.day)}</b> çıkış saatini yazmadın. Yazılmazsa o gün <b>yarım gün</b> sayılır. Bugün sadece çıkış saatini yazabilirsin (yönetime gerek yok).
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><input type="time" id="lo_${x.day}" style="max-width:150px;margin:0"><button class="btn sm" data-lateout="${x.day}" style="width:auto;margin:0">Çıkışı kaydet</button></div></div>`).join("");
+  if(day===trToday() && cur?.in_time && !cur?.out_time && !cur?.absent && dow(day)!==0)
+    h+=`<div class="lockbar">🕔 Çıkarken <b>çıkış saatini</b> yazmayı unutma. Çıkışı yazılmayan gün yarım gün sayılır; unutursan yarın sadece çıkış saatini yazabilirsin.</div>`;
+  return h;
+}
+function bindCikis(root, rowOf, save){
+  root.querySelectorAll("[data-lateout]").forEach(b=>b.onclick=async ()=>{
+    if(VIEW()){ toast("👁 Görüntüleme modu: kaydetme kapalı"); return; }
+    const d=b.dataset.lateout, t=$("lo_"+d).value, old=rowOf(d);
+    if(!t){ toast("Çıkış saatini seç."); return; }
+    if(!old || mins(t)<=mins(old.in_time)){ toast("Çıkış saati girişten sonra olmalı."); return; }
+    const c=otCalc({...old, out_time:t});
+    const upd={out_time:t, ot_min:(c.kind==="normal"||c.kind==="pazar")?c.min:null, updated_at:nowIso()};
+    b.disabled=true;
+    try{ await save(d, upd, old); toast("Çıkış kaydedildi ✓"); renderGun(); }catch(e){ toast(e?.message||String(e)); b.disabled=false; }
+  });
+}
 const WORK_START=9*60, WORK_END=18*60, SUNDAY_X=1.5;
 function otCalc(r){
   const i=mins(r?.in_time), o=mins(r?.out_time), lv=Math.max(0,+(r?.leave_min)||0);
   const z={late:0,early:0,extra:0,leave:0};
+  if(outMissing(r)) return {kind:"cikisyok",min:-HALF_DAY,late:0,early:HALF_DAY,extra:0,leave:0};
   if(i==null||o==null) return {kind:"eksik",min:0,...z};
   if(o-i<60) return {kind:"hata",min:0,...z};   // çıkış girişten önce ya da 1 saatten kısa gün: büyük ihtimalle yanlış girilmiş
   if(dow(r.day)===0) return {kind:"pazar",min:o-i,...z,extra:o-i};
@@ -1120,7 +1151,7 @@ const otDayLbl=s=>new Date(s+"T00:00:00").toLocaleDateString("tr-TR",{day:"2-dig
 function otSum(rows){
   const o={normal:0,pazar:0,days:0,pzDays:0,bad:[],miss:[]};
   rows.forEach(r=>{ const c=otCalc(r);
-    if(c.kind==="normal"){ o.normal+=c.min; o.days++; }
+    if(c.kind==="normal"||c.kind==="cikisyok"){ o.normal+=c.min; o.days++; if(c.kind==="cikisyok") o.noOut=(o.noOut||0)+1; }
     else if(c.kind==="pazar"){ o.pazar+=c.min; o.pzDays++; }
     else if(c.kind==="hata") o.bad.push(r); else o.miss.push(r); });
   o.weighted=o.normal+o.pazar*SUNDAY_X; return o;
@@ -1133,6 +1164,7 @@ function otWhy(c){
   if(c.kind==="pazar") return "Pazar — tümü mesai (×1,5)";
   if(c.kind==="hata") return "⚠ Saatler hatalı görünüyor (çıkış girişten önce ya da 1 saatten kısa) — düzeltilmeli";
   if(c.kind==="eksik") return "Giriş/çıkış saati girilmemiş — hesaba katılmadı";
+  if(c.kind==="cikisyok") return "Çıkış saati yazılmadı — yarım gün (4 sa 30 dk) eksik sayıldı";
   const p=[]; if(c.late) p.push(`geç geldi ${otHrs(c.late)}`); if(c.early) p.push(`erken çıktı ${otHrs(c.early)}`);
   if(c.leave) p.push(`izin ${otHrs(c.leave)}`); if(c.extra) p.push(`18:00 sonrası ${otHrs(c.extra)}`);
   return p.join(" · ") || "tam saat";
@@ -1141,7 +1173,7 @@ function otDays(rows, canJump){
   const xs=[...rows].sort((a,b)=>a.day<b.day?-1:1);
   if(!xs.length) return `<div class="empty">Bu ay kayıt yok.</div>`;
   return `<div class="tblwrap"><table class="compact ottbl"><tr><th>Gün</th><th>Giriş</th><th>Çıkış</th><th>İzin</th><th>Hesap</th><th>Mesai</th></tr>
-    ${xs.map(r=>{ const c=otCalc(r); const warn=c.kind==="hata"||c.kind==="eksik";
+    ${xs.map(r=>{ const c=otCalc(r); const warn=c.kind==="hata"||c.kind==="eksik"||c.kind==="cikisyok";
       return `<tr class="${c.kind==="pazar"?"otsun":""}${warn?" otwarn":""}"><td>${canJump?`<a href="#" data-otjump="${r.day}">${otDayLbl(r.day)}</a>`:otDayLbl(r.day)}</td><td>${esc(r.in_time||"—")}</td><td>${esc(r.out_time||"—")}</td><td>${r.leave_min?r.leave_min+" dk":"—"}</td><td class="otwhy">${esc(otWhy(c))}</td><td class="${otCls(c.min)}"><b>${warn?"—":otTxt(c.min)}</b></td></tr>`; }).join("")}
   </table></div>`;
 }
@@ -1163,7 +1195,7 @@ function renderMesaiView(el, cfg){
     ${otRule()}`;
   const bindNav=()=>el.querySelectorAll("[data-otm]").forEach(b=>b.onclick=()=>{ const d=new Date(mF+"T00:00:00"); d.setMonth(d.getMonth()+ +b.dataset.otm); S.otMonth=iso(d).slice(0,8)+"01"; renderMesaiView(el,cfg); });
   const bindJump=p=>el.querySelectorAll("[data-otjump]").forEach(a=>a.onclick=e=>{ e.preventDefault(); cfg.jump(p, a.dataset.otjump); });
-  const warnHtml=s=>(s.bad.length||s.miss.length)?`<div class="lockbar">${s.bad.length?`⚠ ${s.bad.length} günde saatler hatalı görünüyor (hesaba katılmadı). `:""}${s.miss.length?`${s.miss.length} günde giriş ya da çıkış saati eksik (hesaba katılmadı).`:""}</div>`:"";
+  const warnHtml=s=>(s.bad.length||s.miss.length||s.noOut)?`<div class="lockbar">${s.noOut?`⏰ ${s.noOut} günde çıkış saati yazılmadı, yarım gün eksik sayıldı. `:""}${s.bad.length?`⚠ ${s.bad.length} günde saatler hatalı görünüyor (hesaba katılmadı). `:""}${s.miss.length?`${s.miss.length} günde giriş ya da çıkış saati eksik (hesaba katılmadı).`:""}</div>`:"";
 
   if(!cfg.admin){
     const me=cfg.me;
@@ -1528,6 +1560,7 @@ function renderGun(){
     ${taskList(m, day)}
     ${WC.card([m.name, m.id===S.me?.id?S.profile?.name:null], day, isAdmin())}
     ${lockNote(day)}
+    ${cikisHtml(S.daily.filter(x=>x.member_id===m.id), dailyOf(m.id,day), day)}
     ${absCol()?HYB.absentHtml(r, m.id===S.me?.id && day===trToday()):""}
     <div class="card ${dayLocked(day)?"locked":""} ${r.absent?"hidden":""}" id="gunForm" style="margin-bottom:16px">
       <div class="sect"><h3>⏰ Saatler</h3>
@@ -1576,6 +1609,9 @@ function renderGun(){
     const res=await HYB.saveAbsent(P, [["ops", m.id]], day, k, stamp);
     if(res.ops){ const i=S.daily.findIndex(x=>x.member_id===m.id&&x.day===day); if(i>=0) S.daily[i]=res.ops; else S.daily.unshift(res.ops); }
     toast(k?HYB.absLbl(k)+" ✓":"Geri alındı ✓"); renderGun(); }});
+  bindCikis(el, d=>dailyOf(m.id,d), async (d,upd,old)=>{
+    if(DEMO){ Object.assign(old,upd); return; }
+    const {data,error}=await sb.from("ops_daily").update(upd).eq("member_id",m.id).eq("day",d).select().single(); if(error) throw error; Object.assign(old,data); });
   $("gunSave").onclick = async ()=>{
     if(VIEW()){ toast("👁 Görüntüleme modu: kaydetme kapalı"); return; }
     if(dayLocked(day)){ toast(LOCK_MSG); return; }
@@ -2354,8 +2390,8 @@ function rankLocal(from,to){ // DEMO: sunucudaki ops_ranking ile aynı formül
     const scR=S.scores.filter(s=>s.ratee_id===m.id&&inRange(s.day,[from,to])&&s.score!=null), sc=scR.map(s=>s.score);
     const ticks=S.checks.filter(c=>c.done_by===m.id&&inRange(c.day,[from,to])).length;
     const vol=sum(D,x=>(x.call_total||0)+msgOf(x)+(x.cargo||0));
-    const gun=D.filter(x=>dow(x.day)!==0&&!x.absent&&(x.hours==null||x.hours>0)).length;
-    return {member_id:m.id,name:m.name,puan:(recvAvg(scR)||0)*10,n_puan:sc.length,disiplin:Math.min(100,D.filter(x=>dow(x.day)!==0).length/Math.max(wdays,1)*100),devam:ins.length?ins.filter(x=>x<=LATE_MIN).length/ins.length*100:0,ticks,volpd:D.length?vol/D.length:0,gun,az_gun:gun<((new Date(to)-new Date(from))/864e5>=27?7:2),hacim_is:null};
+    const gun=D.filter(x=>dow(x.day)!==0&&!x.absent&&(x.hours==null||x.hours>0)).length; const fill=D.filter(x=>dow(x.day)!==0).reduce((a,x)=>a+(outMissing(x)?0.5:1),0), wk=D.filter(x=>x.in_time&&dow(x.day)!==0);
+    return {member_id:m.id,name:m.name,puan:(recvAvg(scR)||0)*10,n_puan:sc.length,disiplin:Math.min(100,fill/Math.max(wdays,1)*100),devam:wk.length?wk.filter(fullDayOk).length/wk.length*100:0,ticks,volpd:D.length?vol/D.length:0,gun,az_gun:gun<((new Date(to)-new Date(from))/864e5>=27?7:2),hacim_is:null};
   });
   const mt=Math.max(1,...rows.map(r=>r.ticks)), mv=Math.max(1,...rows.map(r=>r.volpd));
   rows.forEach(r=>{ r.kontrol=r.ticks/mt*100; r.hacim=r.volpd/mv*100; r.total=(r.puan*w.puan+r.disiplin*w.disiplin+r.devam*w.devam+r.kontrol*w.kontrol+r.hacim*w.hacim)/100; });
@@ -2395,7 +2431,7 @@ function rankTable(rows){
   return `<div class="tblwrap" style="margin-top:10px"><table class="compact">
     <tr><th>#</th><th>Kişi</th><th>Toplam</th><th>Ekip puanı</th><th>Doldurma</th><th>Zamanında</th><th>Kontrol</th><th>Hacim</th><th>Gün</th></tr>
     ${rows.map((r,i)=>`<tr${r.az_gun?` style="opacity:.5" title="Sıralama için yeterli gün yok"`:""}><td>${r.az_gun?"—":i+1}</td><td>${esc(r.name)}${r.az_gun?` <small>az gün</small>`:""}</td><td><b>${nf1.format(r.total)}</b></td><td>${nf1.format(r.puan/10)} <small>(${r.n_puan})</small></td><td>${nf1.format(r.disiplin)}%</td><td>${nf1.format(r.devam)}%</td><td>${r.kontrol==null?`<small title="Kontrol görevi yok, bu bileşenden muaf">muaf</small>`:nf1.format(r.kontrol)+"%"}</td><td>${r.hacim==null?`<small title="Sayılabilir işi yok, bu bileşenden muaf">muaf</small>`:nf1.format(r.hacim)+(r.hacim_is?` <small>${esc(HK[r.hacim_is]||r.hacim_is)}</small>`:"")}</td><td>${r.gun??"—"}</td></tr>`).join("")}
-  </table><div class="note" style="margin-top:6px">Ekip puanı verenin kendi ortalamasına göre düzeltilir; kollama listesindeki çiftlerin ve gelmediği güne verilen puanlar sayılmaz. Doldurma ve zamanında: sadece hafta içi (pazar sayılmaz). Kontrol: kişiye düşen maddelerin yüzde kaçı işaretlendi. Hacim: kişinin en güçlü olduğu iş; o gün aynı işi yapanların ortalamasıyla, işi tek başına yaptıysa kendi olağanı × ekibin o günkü temposuyla kıyaslanır; yan işler düşürmez. Ayda en az 7 hafta içi gün (haftada 2) çalışmayan "az gün" olur, birinci olamaz. Aralık 2026'dan itibaren birine hedefli düşük puan verilirse o puanlar sayılmaz (aşağıdaki liste). Muaf olunan bileşenin ağırlığı diğerlerine dağılır.</div></div>`;
+  </table><div class="note" style="margin-top:6px">Ekip puanı verenin kendi ortalamasına göre düzeltilir; kollama listesindeki çiftlerin ve gelmediği güne verilen puanlar sayılmaz. Doldurma ve zamanında: sadece hafta içi (pazar sayılmaz). Aralık 2026'dan itibaren çıkışı yazılmayan gün doldurmada yarım sayılır; zamanında = 09:10'a kadar giriş ve 17:50'den sonra çıkış (izinli erken çıkış hariç). Kontrol: kişiye düşen maddelerin yüzde kaçı işaretlendi. Hacim: kişinin en güçlü olduğu iş; o gün aynı işi yapanların ortalamasıyla, işi tek başına yaptıysa kendi olağanı × ekibin o günkü temposuyla kıyaslanır; yan işler düşürmez. Ayda en az 7 hafta içi gün (haftada 2) çalışmayan "az gün" olur, birinci olamaz. Aralık 2026'dan itibaren birine hedefli düşük puan verilirse o puanlar sayılmaz (aşağıdaki liste). Muaf olunan bileşenin ağırlığı diğerlerine dağılır.</div></div>`;
 }
 async function renderBirinci(){
   const el=$("tabBirinci");
