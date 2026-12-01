@@ -2394,7 +2394,7 @@ function rankTable(rows){
   return `<div class="tblwrap" style="margin-top:10px"><table class="compact">
     <tr><th>#</th><th>Kişi</th><th>Toplam</th><th>Ekip puanı</th><th>Doldurma</th><th>Zamanında</th><th>Kontrol</th><th>Hacim</th><th>Gün</th></tr>
     ${rows.map((r,i)=>`<tr${r.az_gun?` style="opacity:.5" title="Sıralama için yeterli gün yok"`:""}><td>${r.az_gun?"—":i+1}</td><td>${esc(r.name)}${r.az_gun?` <small>az gün</small>`:""}</td><td><b>${nf1.format(r.total)}</b></td><td>${nf1.format(r.puan/10)} <small>(${r.n_puan})</small></td><td>${nf1.format(r.disiplin)}%</td><td>${nf1.format(r.devam)}%</td><td>${r.kontrol==null?`<small title="Kontrol görevi yok, bu bileşenden muaf">muaf</small>`:nf1.format(r.kontrol)+"%"}</td><td>${r.hacim==null?`<small title="Sayılabilir işi yok, bu bileşenden muaf">muaf</small>`:nf1.format(r.hacim)+(r.hacim_is?` <small>${esc(HK[r.hacim_is]||r.hacim_is)}</small>`:"")}</td><td>${r.gun??"—"}</td></tr>`).join("")}
-  </table><div class="note" style="margin-top:6px">Ekip puanı verenin kendi ortalamasına göre düzeltilir; kollama listesindeki çiftlerin ve gelmediği güne verilen puanlar sayılmaz. Doldurma ve zamanında: sadece hafta içi (pazar sayılmaz). Kontrol: kişiye düşen maddelerin yüzde kaçı işaretlendi. Hacim: kişinin en güçlü olduğu iş; o gün aynı işi yapanların ortalamasıyla, işi tek başına yaptıysa kendi olağanı × ekibin o günkü temposuyla kıyaslanır; yan işler düşürmez. Ayda en az 7 hafta içi gün (haftada 2) çalışmayan "az gün" olur, birinci olamaz. Muaf olunan bileşenin ağırlığı diğerlerine dağılır.</div></div>`;
+  </table><div class="note" style="margin-top:6px">Ekip puanı verenin kendi ortalamasına göre düzeltilir; kollama listesindeki çiftlerin ve gelmediği güne verilen puanlar sayılmaz. Doldurma ve zamanında: sadece hafta içi (pazar sayılmaz). Kontrol: kişiye düşen maddelerin yüzde kaçı işaretlendi. Hacim: kişinin en güçlü olduğu iş; o gün aynı işi yapanların ortalamasıyla, işi tek başına yaptıysa kendi olağanı × ekibin o günkü temposuyla kıyaslanır; yan işler düşürmez. Ayda en az 7 hafta içi gün (haftada 2) çalışmayan "az gün" olur, birinci olamaz. Aralık 2026'dan itibaren birine hedefli düşük puan verilirse o puanlar sayılmaz (aşağıdaki liste). Muaf olunan bileşenin ağırlığı diğerlerine dağılır.</div></div>`;
 }
 async function renderBirinci(){
   const el=$("tabBirinci");
@@ -2435,7 +2435,7 @@ async function renderBirinci(){
     <h2>Birinci</h2>
     <div class="sub">${isAdmin()?"Her hafta bitince haftanın, ay bitince ayın birincisi otomatik belli olur. Ekip sadece kapanmış ayların birincisini görür; haftalık birincileri ve devam eden ayı yalnızca yönetim ve ortaklar görür.":"Ayın birincisi ay bitince burada açıklanır."}${isAdmin()?" Formül: "+Object.entries(w).flatMap(([k,v])=>k==="puan"&&wRank()?[`${RANK_L[k]} %${Math.max(0,v-wRank())}`,`Erdem %${wRank()}`]:[`${RANK_L[k]} %${v}`]).join(" · "):""}</div>
     <div class="dayrow"><button class="nb" data-bm="-1">‹</button><span class="dl">${trMonth(first)}</span><button class="nb" data-bm="1">›</button>${isAdmin()?`<button class="btn ghost sm" id="wEdit">⚙️ Ağırlıklar</button>`:""}</div>
-    <div class="sect"><h3>🏆 Ayın birincisi</h3>${winnerCard("ay",first,last,mRows)}${rankTable(mRows)}<div id="volFlags"></div></div>
+    <div class="sect"><h3>🏆 Ayın birincisi</h3>${winnerCard("ay",first,last,mRows)}${rankTable(mRows)}<div id="lowPairs"></div><div id="volFlags"></div></div>
     ${isAdmin()?`<div class="sect"><h3>📅 Haftalar <span class="pill">sadece yönetim</span></h3>
       ${weeks.map(([a,b],i)=>winnerCard("hafta",a,b,wRows[i])).join("")}
       ${Object.keys(wins).length?`<div class="note">Bu ay haftalık birincilik: ${Object.entries(wins).sort((x,y)=>y[1]-x[1]).map(([id,n])=>`<b>${esc(memName(id))}</b> ${n}`).join(" · ")}</div>`:""}
@@ -2443,6 +2443,7 @@ async function renderBirinci(){
     ${isAdmin()&&weeks.length?`<div class="sect"><h3>🔎 Hafta detayı</h3><div class="filters">${weeks.map(([a],i)=>`<button class="fchip ${i===(S.birWeek??weeks.length-1)?"on":""}" data-bw="${i}">${trShort(a)}</button>`).join("")}</div><div id="wDetail">${rankTable(wRows[S.birWeek??weeks.length-1]||[])}</div></div>`:""}
     ${past.length?`<div class="sect"><h3>🏛 Önceki aylar</h3><div class="card" style="padding:6px 14px">${past.map(p=>`<div class="crow">${av(p.who)}<b>${esc(p.who.name)}</b><span class="ct">${trMonth(p.m)}</span></div>`).join("")}</div></div>`:""}
   `;
+  if(!DEMO && isAdmin()) loadLowPairs(first,last);
   if(!DEMO && isAdmin()) sb.rpc("ops_volume_flags",{p_from:first,p_to:last}).then(({data,error})=>{ const box=$("volFlags"); if(error||!box||S.birMonth!==first) return;
     box.innerHTML=`<details class="card" ${data&&data.length?"open":""} style="margin-top:10px"><summary>⚠️ Büyük fark <span class="pill">${data&&data.length?data.length+" gün":"yok"}</span> <small style="color:var(--mut)">puanı değiştirmez, sadece yönetim görür</small></summary>
       <div class="note" style="margin:6px 0">Biri bir gün kendi olağanının 3 katından fazlasını yazmış ve ekip o gün sakinse (diğerleri olağanlarının 1,5 katından az) burada çıkar. Kampanya günü herkes yükseldiği için çıkmaz.</div>
@@ -2480,6 +2481,21 @@ async function renderBirinci(){
         S.weights=nw; if(er!=null){ S.sw={...S.sw, rank:er}; delete S.sw.w; } closeModal(); renderBirinci(); }catch(e){ toast(errMsg(e)); }
     };
   };
+}
+
+// sürekli düşük puan (v5.4): sayılmayan çiftler + geri al
+async function loadLowPairs(first,last){
+  const {data,error}=await sb.rpc("ops_low_pairs",{p_from:first,p_to:last}); const box=$("lowPairs"); if(error||!box||S.birMonth!==first) return;
+  const f2=x=>x==null?"—":nf1.format(x);
+  box.innerHTML=`<details class="card" ${data&&data.some(x=>!x.geri_alindi)?"open":""} style="margin-top:10px"><summary>🚫 Sayılmayan düşük puanlar <span class="pill">${data&&data.length?data.length:"yok"}</span> <small style="color:var(--mut)">sadece yönetim görür</small></summary>
+    <div class="note" style="margin:6px 0">Biri ay içinde birine en az 5 puan verip bu puanların ortalaması kendi başkalarına verdiğinden 1,5, ekibin o kişiye verdiğinden 3 puan düşükse o ay o kişiye verdiği puanlar sıralamada sayılmaz. Haksız bulursan "Tekrar say".</div>
+    ${(data||[]).map(x=>`<div class="crow"><b>${esc(x.rater)} → ${esc(x.ratee)}</b><span>${esc(x.ay)} · ${x.adet} puan, ort. ${f2(x.ort)} · ${esc(x.rater)} başkalarına ${f2(x.verenin_baskalarina)} · ekip ${esc(x.ratee)}'e ${f2(x.ekibin_ona)}${x.geri_alindi?` · <b>sayılıyor (geri alındı)</b>`:""}</span><button class="btn ghost sm" data-lowk="${x.rater_id}|${x.ratee_id}|${x.ay}" data-on="${x.geri_alindi?1:0}">${x.geri_alindi?"Sayma":"Tekrar say"}</button></div>`).join("")||`<div class="crow">Bu ay hedefli düşük puan yok.</div>`}</details>`;
+  box.querySelectorAll("[data-lowk]").forEach(b=>b.onclick=async ()=>{
+    try{ const {data:cur,error:e1}=await sb.from("ops_settings").select("value").eq("key","low_keep").maybeSingle(); if(e1) throw e1;
+      let arr=Array.isArray(cur?.value)?cur.value:[]; const k=b.dataset.lowk;
+      arr = b.dataset.on==="1" ? arr.filter(x=>x!==k) : [...new Set([...arr,k])];
+      const {error}=await sb.from("ops_settings").upsert({key:"low_keep",value:arr,updated_at:nowIso()},{onConflict:"key"}); if(error) throw error;
+      renderBirinci(); }catch(e){ toast(errMsg(e)); } });
 }
 
 /* ================= PANO (yönetici) ================= */
