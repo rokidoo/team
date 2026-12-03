@@ -1105,15 +1105,26 @@ function openViewModal(){
 const OUT_RULE="2026-12-01", OUT_MIN=17*60+50, HALF_DAY=270;
 const outMissing=r=>!!(r&&r.in_time&&!r.out_time&&!r.absent&&r.day>=OUT_RULE&&r.day<trToday()&&dow(r.day)!==0);
 const fullDayOk=r=>{ const i=mins(r?.in_time); if(i==null||i>LATE_MIN) return false; if(r.day<OUT_RULE||r.day>=trToday()||(+r.leave_min||0)>0) return true; const o=mins(r.out_time); return o!=null&&o>=OUT_MIN; };
-const lateOutStart=()=>addDays(trToday(), dow(trToday())===1?-2:-1);
+// Geç doldurma (v5.6, 3 Aralık 2026): geçmiş gün 48 saat içinde (gün + 2 gün, 23:59'a kadar) yönetime gerek kalmadan yazılabilir:
+// boş kalan gün bir kez doldurulur, girişi olan günde sadece eksik çıkış yazılır. Bir seferlik telafi: 5 Aralık'a kadar 1 Aralık'tan beri açık.
+const LATE_CATCH_FROM="2026-12-01", LATE_CATCH_UNTIL="2026-12-05", LATE_DAYS=2;
+const lateOutStart=()=>{ const t=trToday(), s=addDays(t,-LATE_DAYS); return (t<=LATE_CATCH_UNTIL && LATE_CATCH_FROM<s) ? LATE_CATCH_FROM : s; };
+const lateEnd=d=>{ const e=addDays(d,LATE_DAYS); return (d>=LATE_CATCH_FROM && LATE_CATCH_UNTIL>e) ? LATE_CATCH_UNTIL : e; };
+const emptyDay=r=>!r || (!r.in_time && !r.absent);
+const lateFillOpen=(d,r)=>!isAdmin() && d<trToday() && d>=lateOutStart() && emptyDay(r);
+const gunLocked=(d,r)=>dayLocked(d) && !lateFillOpen(d,r);
+const gunNote=(d,r)=>(dayLocked(d)&&lateFillOpen(d,r)) ? `<div class="lockbar" style="background:var(--green-s)">📝 Bu gün boş kalmış. <b>${trDateW(lateEnd(d))} 23:59</b>'a kadar kendin doldurabilirsin. Kaydettikten sonra değiştirilemez; hasta/izinli gibi işaretleri yönetim girer.</div>` : lockNote(d);
 const lateOutOpen=r=>outMissing(r)&&r.day>=lateOutStart();
 // Günüm: dünkü eksik çıkış kartı + bugünkü hatırlatma
-function cikisHtml(rows, cur, day){
+function cikisHtml(rows, cur, day, emptyOf){
   const open=rows.filter(lateOutOpen).sort((a,b)=>a.day<b.day?-1:1);
-  let h=open.map(x=>`<div class="lockbar" style="background:var(--orange-s)">⏰ <b>${trDateW(x.day)}</b> çıkış saatini yazmadın. Yazılmazsa o gün <b>yarım gün</b> sayılır. Bugün sadece çıkış saatini yazabilirsin (yönetime gerek yok).
+  let h=open.map(x=>`<div class="lockbar" style="background:var(--orange-s)">⏰ <b>${trDateW(x.day)}</b> çıkış saatini yazmadın. Yazılmazsa o gün <b>yarım gün</b> sayılır. <b>${trDateW(lateEnd(x.day))} 23:59</b>'a kadar sadece çıkış saatini yazabilirsin (yönetime gerek yok).
     <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center"><input type="time" id="lo_${x.day}" style="max-width:150px;margin:0"><button class="btn sm" data-lateout="${x.day}" style="width:auto;margin:0">Çıkışı kaydet</button></div></div>`).join("");
   if(day===trToday() && cur?.in_time && !cur?.out_time && !cur?.absent && dow(day)!==0)
-    h+=`<div class="lockbar">🕔 Çıkarken <b>çıkış saatini</b> yazmayı unutma. Çıkışı yazılmayan gün yarım gün sayılır; unutursan yarın sadece çıkış saatini yazabilirsin.</div>`;
+    h+=`<div class="lockbar">🕔 Çıkarken <b>çıkış saatini</b> yazmayı unutma. Çıkışı yazılmayan gün yarım gün sayılır; unutursan 48 saat içinde sadece çıkış saatini yazabilirsin.</div>`;
+  if(emptyOf && !isAdmin() && day===trToday())
+    for(let d=lateOutStart(); d<trToday(); d=addDays(d,1)){ if(dow(d)===0 || !emptyOf(d)) continue;
+      h+=`<div class="lockbar" style="background:var(--green-s)">📝 <b>${trDateW(d)}</b> boş kalmış. <b>${trDateW(lateEnd(d))} 23:59</b>'a kadar doldurabilirsin.<button class="btn sm" data-goday="${d}" style="width:auto;margin:8px 0 0;display:block">Günü doldur</button></div>`; }
   return h;
 }
 function bindCikis(root, rowOf, save){
@@ -1559,10 +1570,10 @@ function renderGun(){
     ${dayNav("gunDay", day, memSel)}
     ${taskList(m, day)}
     ${WC.card([m.name, m.id===S.me?.id?S.profile?.name:null], day, isAdmin())}
-    ${lockNote(day)}
-    ${cikisHtml(S.daily.filter(x=>x.member_id===m.id), dailyOf(m.id,day), day)}
+    ${gunNote(day,r)}
+    ${cikisHtml(S.daily.filter(x=>x.member_id===m.id), dailyOf(m.id,day), day, d=>emptyDay(hy?HYB.merged(P,d):dailyOf(m.id,d)))}
     ${absCol()?HYB.absentHtml(r, m.id===S.me?.id && day===trToday()):""}
-    <div class="card ${dayLocked(day)?"locked":""} ${r.absent?"hidden":""}" id="gunForm" style="margin-bottom:16px">
+    <div class="card ${gunLocked(day,r)?"locked":""} ${r.absent?"hidden":""}" id="gunForm" style="margin-bottom:16px">
       <div class="sect"><h3>⏰ Saatler</h3>
         <div class="fgrid">
           <div><div class="flabel">Giriş</div><input type="time" id="g_in_time" value="${v("in_time")}"></div>
@@ -1601,7 +1612,7 @@ function renderGun(){
     $("g_otlive").innerHTML = c.kind==="eksik" ? `<span style="color:var(--mut)">saatleri gir</span>` : c.kind==="hata" ? "⚠ saatleri kontrol et" : `<span class="${otCls(c.min)}">${otTxt(c.min)}</span>${c.kind==="pazar"?" <small>pazar ×1,5</small>":""}`; };
   ["g_in_time","g_out_time","g_leave_min"].forEach(k=>$(k).addEventListener("input",otLive)); otLive();
   if(hy) HYB.bind($("gunForm"), P, ()=>({in_time:$("g_in_time").value, out_time:$("g_out_time").value, leave_min:numOrNull($("g_leave_min").value)}));
-  if(dayLocked(day)) el.querySelectorAll("#gunForm input,#gunForm textarea,#gunForm button,[data-abs],#absUndo").forEach(x=>x.disabled=true);
+  if(dayLocked(day)) el.querySelectorAll(gunLocked(day,r)?"#gunForm input,#gunForm textarea,#gunForm button,[data-abs],#absUndo":"[data-abs],#absUndo").forEach(x=>x.disabled=true);
   if(absCol()) HYB.bindAbsent(el, {err:e=>toast(errMsg(e)), save:async k=>{
     if(VIEW()){ toast("👁 Görüntüleme modu: kaydetme kapalı"); return; }
     if(dayLocked(day)){ toast(LOCK_MSG); return; }
@@ -1609,12 +1620,14 @@ function renderGun(){
     const res=await HYB.saveAbsent(P, [["ops", m.id]], day, k, stamp);
     if(res.ops){ const i=S.daily.findIndex(x=>x.member_id===m.id&&x.day===day); if(i>=0) S.daily[i]=res.ops; else S.daily.unshift(res.ops); }
     toast(k?HYB.absLbl(k)+" ✓":"Geri alındı ✓"); renderGun(); }});
+  el.querySelectorAll("[data-goday]").forEach(b=>b.onclick=()=>{ S.day=b.dataset.goday; renderGun(); window.scrollTo(0,0); });
   bindCikis(el, d=>dailyOf(m.id,d), async (d,upd,old)=>{
     if(DEMO){ Object.assign(old,upd); return; }
     const {data,error}=await sb.from("ops_daily").update(upd).eq("member_id",m.id).eq("day",d).select().single(); if(error) throw error; Object.assign(old,data); });
   $("gunSave").onclick = async ()=>{
     if(VIEW()){ toast("👁 Görüntüleme modu: kaydetme kapalı"); return; }
-    if(dayLocked(day)){ toast(LOCK_MSG); return; }
+    if(gunLocked(day,r)){ toast(LOCK_MSG); return; }
+    if(dayLocked(day) && !$("g_in_time").value){ toast("Geçmiş günü doldururken giriş saatini yaz."); return; }
     const row = { member_id:m.id, day, in_time:$("g_in_time").value||null, out_time:$("g_out_time").value||null, updated_at:nowIso() };
     ["leave_min","cargo","call_total","call_send","call_nolook","wp_msg","wp_order","ig_msg","ig_order","mail_msg","mail_order"].forEach(k=>row[k]=numOrNull($("g_"+k).value));
     if(undelCol()) row.undel_nolook=numOrNull($("g_undel_nolook").value);
