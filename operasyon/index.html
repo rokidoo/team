@@ -1278,7 +1278,8 @@ const absCol = ()=>DEMO || S.daily.some(r=>"absent" in r);   // hasta / izinli /
 const adminEntry = (memberId, day)=>isAdmin() && (day!==trToday() || memberId!==S.me?.id);
 /* ================= TUVALET TEMİZLİĞİ SIRASI (operasyon + kreatif ortak) =================
    Her cumartesi tek kişi; sıra shared_settings.wc_rotation = {start:"YYYY-MM-DD" (cumartesi), names:[...]}.
-   İsim, kişinin tam adındaki bir kelimeyle eşleşir ("Kemal" → Mustafa Kemal, "İbrahim" → Halil İbrahim). */
+   İsim, kişinin tam adındaki bir kelimeyle eşleşir ("Kemal" → Mustafa Kemal, "İbrahim" → Halil İbrahim).
+   Ekipte adı tam olarak o isim olan biri varsa ("Mustafa") yalnız o kişi eşleşir; Mustafa Kemal eşleşmez. */
 const WC = (()=>{
   const DEF = {start:"2026-09-26", names:["Rabia","İmkan","Mustafa Kemal","Besra","İbrahim","Sait","Anıl","Sinan","Elif"]};
   let cfg=null, err=null;
@@ -1301,22 +1302,25 @@ const WC = (()=>{
     return cfg.names[w % cfg.names.length];
   }
   const nextSat = from=>{ const d=new Date(from+"T00:00:00"); const k=(6-d.getDay()+7)%7; return addD(from,k); };   // bugün cumartesiyse bugün
-  function matches(entry, names){
+  function matches(entry, names, known){
     const e=low(entry); if(!e) return false;
-    return names.filter(Boolean).some(n=>{ const f=low(n); return f===e || f.split(/\s+/).includes(e); });
+    const ns=names.filter(Boolean).map(low);
+    if(ns.includes(e)) return true;
+    if((known||[]).some(k=>low(k)===e)) return false;       // o ad tam olarak başka birinin adı
+    return ns.some(f=>f.split(/\s+/).includes(e));
   }
-  function myNext(names, from){
+  function myNext(names, from, known){
     if(!ok()) return null;
     let s=nextSat(from);
-    for(let i=0;i<cfg.names.length+1;i++){ if(s>=cfg.start && matches(who(s),names)) return s; s=addD(s,7); }
+    for(let i=0;i<cfg.names.length+1;i++){ if(s>=cfg.start && matches(who(s),names,known)) return s; s=addD(s,7); }
     return null;
   }
   // Günüm kartı: names = kişinin olası adları (üye adı, profil adı), day = ekranda seçili gün
-  function card(names, day, canEdit){
+  function card(names, day, canEdit, known){
     if(!ok()) return canEdit ? `<div class="card wc"><div class="wc-h">🚽 Tuvalet temizliği sırası</div><div class="mini">${err?"Sıra tablosu okunamadı — Supabase'de tuvalet sırası SQL'ini çalıştır.":"Henüz sıra girilmemiş."}</div><button class="btn ghost sm" data-wcedit>✏️ Sırayı düzenle</button></div>` : "";
     const sat = new Date(day+"T00:00:00").getDay()===6;
-    const mine = sat && matches(who(day),names);
-    const nx = myNext(names, mine?addD(day,1):day);
+    const mine = sat && matches(who(day),names,known);
+    const nx = myNext(names, mine?addD(day,1):day, known);
     const list=[]; let s=nextSat(day<cfg.start?cfg.start:day);
     for(let i=0;i<cfg.names.length;i++){ list.push(s); s=addD(s,7); }
     return `<div class="card wc ${mine?"on":""}">
@@ -1325,7 +1329,7 @@ const WC = (()=>{
       <div class="mini">${nx?`Sıradaki günün: <b>${esc(dayTr(nx))}</b>`:"Sırada adın yok."}${sat&&!mine&&who(day)?` · Bugün: <b>${esc(who(day))}</b>`:""}</div>
       <details class="wc-list"><summary>Sıra listesi (her cumartesi tek kişi)</summary>
         <table class="compact"><tr><th>Cumartesi</th><th>Sorumlu</th></tr>
-        ${list.map(x=>`<tr class="${matches(who(x),names)?"wc-me":""}"><td>${esc(dayTr(x))}</td><td>${esc(who(x)||"—")}</td></tr>`).join("")}</table>
+        ${list.map(x=>`<tr class="${matches(who(x),names,known)?"wc-me":""}"><td>${esc(dayTr(x))}</td><td>${esc(who(x)||"—")}</td></tr>`).join("")}</table>
         ${canEdit?`<button class="btn ghost sm" data-wcedit style="margin-top:8px">✏️ Sırayı düzenle</button>`:""}
       </details>
     </div>`;
@@ -1569,7 +1573,7 @@ function renderGun(){
     ${!isAdmin()?(S.grants||[]).filter(g=>S.me&&g.member_id===S.me.id&&g.day!==day&&g.day!==trToday()&&new Date(g.expires_at)>new Date()).map(g=>`<div class="lockbar" style="background:var(--green-s)">🔓 Yöneticin <b>${trDateW(g.day)}</b> için izin verdi; o günün kaydını girmen gerekiyor. <button class="btn sm" data-grantgo="${g.day}" style="width:auto;margin:6px 0 0">O güne git →</button></div>`).join(""):""}
     ${dayNav("gunDay", day, memSel)}
     ${taskList(m, day)}
-    ${WC.card([m.name, m.id===S.me?.id?S.profile?.name:null], day, isAdmin())}
+    ${WC.card([m.name, m.id===S.me?.id?S.profile?.name:null], day, isAdmin(), S.members.map(x=>x.name))}
     ${gunNote(day,r)}
     ${cikisHtml(S.daily.filter(x=>x.member_id===m.id), dailyOf(m.id,day), day, d=>emptyDay(hy?HYB.merged(P,d):dailyOf(m.id,d)))}
     ${absCol()?HYB.absentHtml(r, m.id===S.me?.id && day===trToday()):""}
