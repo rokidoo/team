@@ -1852,7 +1852,7 @@ function renderKontrol(){
   };
   // hazır tablo: "17.09.2026 | Perşembe | Besra | Anıl" satırlarını gün gün aynen kaydeder
   function openRosterPaste(){
-    modal(`<h3>Nöbet / temizlik listesi yükle</h3><div class="sub">Hazır listeyi olduğu gibi yapıştır. Her satırda tarih ve iki kişi olsun, ör. <code>17.09.2026 | Perşembe | Besra | Anıl</code>. Başlık ve özet satırları kendiliğinden atlanır; ay sınırı fark etmez.</div>
+    modal(`<h3>Nöbet / temizlik listesi yükle</h3><div class="sub">Hazır listeyi olduğu gibi yapıştır. Her satırda tarih ve bir ya da iki kişi olsun, ör. <code>17.09.2026 | Perşembe | Besra | Anıl</code> ya da <code>18.09.2026 | Cuma | Melek</code>. Başlık ve özet satırları kendiliğinden atlanır; ay sınırı fark etmez.</div>
       <textarea id="rp_text" rows="10" placeholder="17.09.2026 | Perşembe | Besra | Anıl"></textarea>
       <div id="rp_prev" class="note" style="margin-top:6px">Listeyi yapıştır, önizleme burada çıkar.</div>
       <div class="btnrow"><button class="btn ghost" id="rpAuto">Sıradan otomatik oluştur →</button><button class="btn" id="rpSave" disabled>Listeyi kaydet</button></div>`);
@@ -1867,12 +1867,12 @@ function renderKontrol(){
         const day=`${dm[3]}-${pad(+dm[2])}-${pad(+dm[1])}`;
         let parts=line.slice(dm.index+dm[0].length).split(/\s*[|\t;]\s*/).map(x=>x.trim()).filter(Boolean);
         if(parts.length<2) parts=line.slice(dm.index+dm[0].length).trim().split(/\s+/);
-        const names=parts.slice(-2);
-        if(names.length<2){ bad.push(line.trim()); return; }
+        const names=parts.filter(x=>!/^(pazartesi|salı|sali|çarşamba|carsamba|perşembe|persembe|cuma|cumartesi|pazar)$/.test(x.toLocaleLowerCase("tr"))).slice(-2);   // tek ya da iki kişi
+        if(!names.length){ bad.push(line.trim()); return; }
         if(dow(day)===0){ sun.push(day); return; }
         if(seen.has(day)){ dup.push(day); return; } seen.add(day);
-        const A=findM(names[0]), B=findM(names[1]);
-        [[names[0],A],[names[1],B]].forEach(([n,r])=>{ if(r.err) errs.set(n,r.err); });
+        const A=findM(names[0]), B=names[1]?findM(names[1]):{m:null};
+        [[names[0],A],[names[1],B]].forEach(([n,r])=>{ if(n&&r.err) errs.set(n,r.err); });
         if(A.m&&B.m&&A.m.id===B.m.id){ bad.push(`${trShort(day)}: aynı kişi iki kez`); return; }
         rows.push({day, a:A.m, b:B.m}); });
       return {rows:rows.sort((x,y)=>x.day<y.day?-1:1), bad, sun, dup, errs}; };
@@ -1891,7 +1891,7 @@ function renderKontrol(){
     $("rpSave").onclick=async ()=>{
       if(VIEW()){ toast("👁 Görüntüleme modu: kaydetme kapalı"); return; }
       if(!parsed||!parsed.rows.length) return;
-      const rows=parsed.rows.map(r=>({day:r.day, a_id:r.a.id, b_id:r.b.id, updated_at:nowIso()}));
+      const rows=parsed.rows.map(r=>({day:r.day, a_id:r.a.id, b_id:r.b?.id||null, updated_at:nowIso()}));
       $("rpSave").disabled=true;
       try{ await upsert("ops_duty",rows,"day"); const days=new Set(rows.map(r=>r.day)); S.duty=S.duty.filter(x=>!days.has(x.day)).concat(rows);
         const f=rows[0].day, l=rows[rows.length-1].day; S.kontrolDay=f<=today()&&today()<=l?today():f;
@@ -1907,10 +1907,10 @@ function renderKontrol(){
     const cur=dutyFor(day);
     modal(`<h3>Nöbetçiler · ${trDate(day)}</h3>
       <div class="flabel">1. kişi</div><select id="dA">${actives().map(m=>opt(m.id,m.name,cur[0]?.id)).join("")}</select>
-      <div class="flabel">2. kişi</div><select id="dB">${actives().map(m=>opt(m.id,m.name,cur[1]?.id)).join("")}</select>
+      <div class="flabel">2. kişi</div><select id="dB"><option value="">— yok (tek kişi)</option>${actives().map(m=>opt(m.id,m.name,cur[1]?.id)).join("")}</select>
       <div class="btnrow"><button class="btn ghost" id="dAuto">Bu günü boşalt</button><button class="btn" id="dSave">Kaydet</button></div>`);
     $("dSave").onclick=async ()=>{
-      const row={day,a_id:$("dA").value,b_id:$("dB").value,updated_at:nowIso()};
+      const row={day,a_id:$("dA").value,b_id:($("dB").value&&$("dB").value!==$("dA").value)?$("dB").value:null,updated_at:nowIso()};
       try{ if(!DEMO){ const {error}=await sb.from("ops_duty").upsert(row,{onConflict:"day"}); if(error) throw error; }
         S.duty=S.duty.filter(d=>d.day!==day); S.duty.push(row); closeModal(); renderKontrol(); }catch(e){ toast(errMsg(e)); }
     };
