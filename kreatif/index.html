@@ -1268,6 +1268,8 @@ function aylikVideoSiralama(ym){
     const DW=D.filter(x=>dow(x.day)!==0), WK=DW.filter(x=>x.in_time);
     r.pDold   = Math.min(100, DW.reduce((a,x)=>a+(outMissing(x)?0.5:1),0)/Math.max(wd,1)*100);
     r.pZam    = WK.length ? WK.filter(fullDayOk).length/WK.length*100 : 0;
+    const zOv = S.kreRoles?.zam?.[ym]?.[r.o];             // yönetimin elle verdiği zamanında yüzdesi (kre_settings.roles.zam = {"YYYY-MM":{harf:yüzde}})
+    if(zOv!=null && isFinite(+zOv)) r.pZam = Math.max(0, Math.min(100, +zOv));
     const ek  = un.has(r.o) ? null : (KR && KR!=="err" ? (KR[r.o]!=null ? KR[r.o]*10 : 0) : null);
     r.pEkip   = ek;
     const parts=[[0.5,r.pOran],[0.3,ek],[0.1,r.pUretim],[0.05,r.pDold],[0.05,r.pZam]].filter(([,v])=>v!=null);
