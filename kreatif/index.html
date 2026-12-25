@@ -805,7 +805,7 @@ function demoData(){
     S.kscores.push({id:uid(),day:d,rater:"M",ratee:"İ",score:_r(8,10),comment:"yardımcı oldu"},{id:uid(),day:d,rater:"İ",ratee:"M",score:_r(7,10),comment:null}); }
   S.kreq=[{id:uid(),day:_t,kind:"talep",text:"kablosuz mouse, mouse pad",by_initial:"M",by_name:"Mustafa Kemal",done:false,approved:false},{id:uid(),day:addDays(_t,-3),kind:"alisveris",text:"yüzey temizleyici, kağıt havlu, çay",amount:2200,by_initial:"İ",by_name:"İmkan",done:true,done_note:"alındı"}];
   const w1="2026-08-03", w2="2026-08-10";
-  S.weeks=[{week:w2,note:"Okula dönüş dalgası başladı; 2 yeni test.",arafta:[{code:"uz video 901-Ç",owner_initial:"C",format:"video",sales:2,impressions:5400},{code:"uz görsel 777",owner_initial:"R",format:"gorsel",sales:0,impressions:310}]},{week:w1,note:"İlk pilot haftası."}];
+  S.weeks=[{week:w2,note:"Okula dönüş dalgası başladı; 2 yeni test.",arafta:[{code:"uz video 901-Ç",owner_initial:"C",format:"video",sales:2,impressions:5400},{code:"uz inf video ornek.anne",owner_initial:"?",format:"video",sales:1,impressions:900},{code:"uz görsel 777",owner_initial:"R",format:"gorsel",sales:0,impressions:310}]},{week:w1,note:"İlk pilot haftası."}];
   S.week=w2;
   S.creatives=[
     {code:"UZB_C_CF012_VIDEO_HK023_YENI_V01_20260727", owner_initial:"C", family:"CF012", format:"video",
@@ -1030,7 +1030,7 @@ function araftaCard(x){
   </div>`;
 }
 function boardFilterChips(){
-  const fchips = [["","Tümü"],["gorsel","🖼 Görsel"],["video","🎬 Video"]].map(([v,l])=>
+  const fchips = [["","Tümü"],["gorsel","🖼 Görsel"],["video","🎬 Video"],["inf","📣 Inf"]].map(([v,l])=>
     `<button class="fchip ${S.boardFmt===v?"on":""}" data-bf="${v}">${l}</button>`).join("");
   const ochips = ["",...Object.keys(OWNERS)].map(ov=>
     `<button class="fchip ${S.boardOwner===ov?"on":""}" data-bo="${ov}">${ov?ov+" · "+OWNERS[ov].name:"👥 Herkes"}</button>`).join("")
@@ -1044,9 +1044,11 @@ function bindBoardFilters(el){
   el.querySelectorAll("[data-bo]").forEach(b=>b.onclick=()=>{S.boardOwner=b.dataset.bo; renderBoard();});
   el.querySelectorAll("[data-bv]").forEach(b=>b.onclick=()=>{S.boardView=b.dataset.bv; renderBoard();});
 }
+// influencer reklamı: "uz inf video …" (Video filtresinde görünmez, kendi düğmesinde toplanır)
+const isInf = c => /(^|\s)inf\s/i.test(c?.code||"");
 function boardFilter(list){
   let a = list;
-  if(S.boardFmt)   a = a.filter(c=>(c.format||"video")===S.boardFmt);
+  if(S.boardFmt)   a = a.filter(c=> S.boardFmt==="inf" ? isInf(c) : (c.format||"video")===S.boardFmt && !isInf(c));
   if(S.boardOwner) a = a.filter(c=> S.boardOwner==="?" ? !ownersOf(c).length || c.owner_initial==="?" : hasOwner(c,S.boardOwner));
   return a;
 }
@@ -1129,7 +1131,7 @@ function renderBoard(){
     return `<div class="bcol" data-drop="${col.drop}">
       <div class="bhead" style="background:${col.soft}"><span style="color:${col.color}">●</span> ${col.title} <span class="cnt">${arr.length+ek.length}</span></div>
       <div class="bbody">
-        ${col.key==="araf"?`<div class="mini" style="color:var(--mut)">Reklamı döndü, karar için verisi henüz az.</div>`:""}
+        ${col.key==="araf"?`<div style="color:var(--mut);font-size:.7rem;font-weight:600;line-height:1.35">Reklamı döndü, karar için verisi henüz az.</div>`:""}
         ${(arr.map(c=>creativeCard(c,true)).join("")+ek.map(araftaCard).join(""))||`<div class="empty">Boş</div>`}
         ${isAdmin()&&col.key!=="araf"?`<button class="addbtn" data-add="${col.drop}">＋ Kreatif ekle</button>`:""}
       </div>
