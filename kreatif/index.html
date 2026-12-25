@@ -908,8 +908,8 @@ async function loadAll(){
     S.myPages=Object.entries(pp?.value||{}).filter(([,v])=>v===S.profile?.id||S.profile?.role==="admin").map(([k,v])=>({k,own:v===S.profile?.id})); }catch(e){ S.myPages=[]; }
   const [w,c,r,h,t] = await Promise.all([
     tryAll("weeks",      q=>q.order("week",{ascending:false})),
-    tryAll("creatives",  q=>q.order("created_at",{ascending:false})),
-    tryAll("weekly_results"),
+    tryAll("creatives",  q=>q.order("created_at",{ascending:false}).order("id")),
+    tryAll("weekly_results", q=>q.order("id")),
     tryAll("hooks",      q=>q.order("updated_at",{ascending:false})),
     tryAll("team_members", q=>q.order("sort")),
   ]);
@@ -941,7 +941,7 @@ async function loadAll(){
   S.ktasks=Array.isArray(tk)?tk:[]; S.kassign=Array.isArray(ta)?ta:[];
   S.fins=[];
   if(canFin()){
-    const f = await tryAll("weekly_financials");
+    const f = await tryAll("weekly_financials", q=>q.order("id"));
     S.fins=Array.isArray(f)?f:[];
   }
   if(!S.week && S.weeks.length) S.week=S.weeks[0].week;
@@ -1127,6 +1127,26 @@ async function fillAvgGpt(codes, demoGpt){
   try{ const {data,error}=await sb.rpc("kre_avg_gpt",{p_codes:codes}); if(error) throw error; S.avgGpt[key]=data==null?null:+data; put(S.avgGpt[key]); }
   catch(e){ put(null); }
 }
+// Seçili haftanın GPT'si: satışla ağırlıklı ortalama. Finans görmeyenlere sunucu (kre_gpt_week) sadece {kod: gpt} döndürür
+async function fillWeekGpt(codes){
+  const week=S.week, box=$("weekGpt"); if(!box) return;
+  const set=new Set(codes), rs=S.results.filter(r=>r.week===week && set.has(r.creative_code) && +r.sales>0);
+  let v=null;
+  if(canFin() || DEMO){
+    const sales=rs.reduce((a,r)=>a+(+r.sales),0);
+    const kar=S.fins.filter(f=>f.week===week && set.has(f.creative_code)).reduce((a,f)=>a+(+f.revenue||0)-(+f.spend||0),0);
+    v=sales?kar/sales:null;
+  } else {
+    S.gptWeek=S.gptWeek||{};
+    if(!S.gptWeek[week]){
+      try{ const {data,error}=await sb.rpc("kre_gpt_week",{p_week:week}); if(error) throw error; S.gptWeek[week]=data||{}; }
+      catch(e){ if(box.isConnected) box.textContent="—"; return; }
+    }
+    let t=0,n=0; rs.forEach(r=>{ const g=S.gptWeek[week][r.creative_code]; if(g!=null){ t+=g*(+r.sales); n+=+r.sales; } });
+    v=n?t/n:null;
+  }
+  if(box.isConnected) box.textContent=gptTxt(v);
+}
 function renderBoard(){
   const el = $("tabBoard");
   if(S.boardView==="tumu"){ renderAllTime(el); return; }
@@ -1149,9 +1169,14 @@ function renderBoard(){
     <h2>Haftalık Board</h2>
     <div class="sub">${S.week?weekLabel(S.week)+" dönemi":"Henüz veri yok"}${wk?.note?` · ${esc(wk.note)}`:""}${isAdmin()?" · kartları sütunlar arası sürükleyebilirsin":""}</div>
     ${boardFilterChips()}
+    <div class="kpis">
+      <div class="kpi"><b>${act.length}</b><span>Kreatif</span></div>
+      <div class="kpi"><b id="weekGpt">…</b><span>GPT</span></div>
+    </div>
     <div class="board">${cols}</div>
   `;
   bindBoardFilters(el);
+  fillWeekGpt(act.map(c=>c.code));
   bindBoard();
 }
 function bindBoard(){
@@ -3715,7 +3740,7 @@ async function doImport(){
       say(`   ${ok} kreatif linklendi`);
     }
     say("✅ Tamamlandı. Veriler yenileniyor…");
-    S.avgGpt={}; S.gptMap=null; await loadAll(); S.week=data.week; renderAll();
+    S.avgGpt={}; S.gptMap=null; S.gptWeek={}; await loadAll(); S.week=data.week; renderAll();
   }catch(e){ say("❌ Hata: "+(e.message||e)); }
 }
 
@@ -3832,7 +3857,8 @@ const logout = async ()=>{
 $("avatar").onclick = logout;
 $("btnView").onclick = openViewModal;
 $("avatarSide").onclick = logout;
-$("weekPick").onchange = e=>{ S.week=e.target.value; renderAll(); };
+// Board "Tüm Zamanlar"dayken hafta seçilirse o haftaya geçer (yoksa seçim hiçbir şeyi değiştirmiyordu)
+$("weekPick").onchange = e=>{ S.week=e.target.value; if(S.tab==="board") S.boardView="hafta"; renderAll(); };
 $("btnCollapse").onclick = ()=>{
   document.documentElement.classList.toggle("collapsed");
   $("btnCollapse").textContent = document.documentElement.classList.contains("collapsed") ? "›" : "‹";
