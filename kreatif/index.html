@@ -1084,7 +1084,7 @@ function renderAllTime(el){
       </td>
       <td>${x.weeks}</td>
       <td><b style="color:${x.winWeeks?"var(--green)":"var(--mut)"}">${x.winWeeks}</b></td>
-      <td>${nf.format(x.sales)}</td>
+      <td${finCols?"":` data-gptc="${esc(x.code)}"`}>${finCols?nf.format(x.sales):(DEMO?gptTxt(x.gpt):gptTxt(S.gptMap?.[x.code]))}</td>
       ${finCols?`<td>${tl(x.spend)}</td><td>${tl(x.rev)}</td><td>${x.roas!=null?nf2.format(x.roas):"—"}</td><td>${tl(x.gpt)}</td>`:""}
       <td style="text-align:left">${chip(st.l, st.s)}</td>
     </tr>`;
@@ -1098,19 +1098,27 @@ function renderAllTime(el){
     ${boardFilterChips()}
     <div class="kpis">
       <div class="kpi"><b>${rows.length}</b><span>Kreatif</span></div>
-      ${canFin()?`<div class="kpi"><b>${troas!=null?nf2.format(troas):"—"}</b><span>ROAS</span></div><div class="kpi"><b>${tl(tgpt)}</b><span>Ortalama GPT</span></div>`:`<div class="kpi"><b id="allGpt">…</b><span>Ortalama GPT</span></div>`}
+      ${canFin()?`<div class="kpi"><b>${troas!=null?nf2.format(troas):"—"}</b><span>ROAS</span></div><div class="kpi"><b>${tgpt!=null?nf.format(Math.round(tgpt)):"—"}</b><span>GPT</span></div>`:`<div class="kpi"><b id="allGpt">…</b><span>GPT</span></div>`}
     </div>
     <div class="tblwrap"><table>
-      <thead><tr><th>Kreatif</th><th>Hafta</th><th>Winner hafta</th><th>Satış</th>${finCols?"<th>Harcama</th><th>Ciro</th><th>ROAS</th><th>GPT</th>":""}<th style="text-align:left">Güncel durum</th></tr></thead>
+      <thead><tr><th>Kreatif</th><th>Hafta</th><th>Winner hafta</th><th>${finCols?"Satış":"GPT"}</th>${finCols?"<th>Harcama</th><th>Ciro</th><th>ROAS</th><th>GPT</th>":""}<th style="text-align:left">Güncel durum</th></tr></thead>
       <tbody>${body||`<tr><td colspan="${finCols?9:5}" style="text-align:center;color:var(--mut)">Kayıt yok</td></tr>`}</tbody>
     </table></div>
   `;
   bindBoardFilters(el);
-  if(!canFin()) fillAvgGpt(rows.map(x=>x.code), tgpt);
+  if(!canFin()){ fillAvgGpt(rows.map(x=>x.code), tgpt); fillGptCol(); }
+}
+const gptTxt = v => v==null ? "—" : nf.format(Math.round(v));
+// kreatif başına GPT: sunucu (kre_gpt_map) {kod: gpt} döndürür, harcama/ciro gelmez
+async function fillGptCol(){
+  if(DEMO || S.gptMap) return;
+  try{ const {data,error}=await sb.rpc("kre_gpt_map"); if(error) throw error; S.gptMap=data||{}; }
+  catch(e){ return; }
+  document.querySelectorAll("#tabBoard [data-gptc]").forEach(td=>{ td.textContent=gptTxt(S.gptMap[td.dataset.gptc]); });
 }
 // Finans görmeyenler için: sunucu (kre_avg_gpt) sadece ortalamayı döndürür, harcama/ciro gelmez
 async function fillAvgGpt(codes, demoGpt){
-  const put=v=>{ const b=$("allGpt"); if(b && b.dataset.k===key) b.textContent = v==null?"—":tl(v); };
+  const put=v=>{ const b=$("allGpt"); if(b && b.dataset.k===key) b.textContent = v==null?"—":nf.format(Math.round(v)); };
   const key=codes.slice().sort().join("|"), box=$("allGpt"); if(!box) return; box.dataset.k=key;
   S.avgGpt=S.avgGpt||{};
   if(DEMO){ put(demoGpt); return; }
@@ -3707,7 +3715,7 @@ async function doImport(){
       say(`   ${ok} kreatif linklendi`);
     }
     say("✅ Tamamlandı. Veriler yenileniyor…");
-    S.avgGpt={}; await loadAll(); S.week=data.week; renderAll();
+    S.avgGpt={}; S.gptMap=null; await loadAll(); S.week=data.week; renderAll();
   }catch(e){ say("❌ Hata: "+(e.message||e)); }
 }
 
