@@ -1096,8 +1096,7 @@ function renderAllTime(el){
     ${boardFilterChips()}
     <div class="kpis">
       <div class="kpi"><b>${rows.length}</b><span>Kreatif</span></div>
-      <div class="kpi"><b>${nf.format(tw.sa)}</b><span>Toplam Satış</span></div>
-      ${canFin()?`<div class="kpi"><b>${troas!=null?nf2.format(troas):"—"}</b><span>ROAS</span></div><div class="kpi"><b>${tl(tgpt)}</b><span>GPT</span></div>`:""}
+      ${canFin()?`<div class="kpi"><b>${troas!=null?nf2.format(troas):"—"}</b><span>ROAS</span></div><div class="kpi"><b>${tl(tgpt)}</b><span>Ortalama GPT</span></div>`:`<div class="kpi"><b id="allGpt">…</b><span>Ortalama GPT</span></div>`}
     </div>
     <div class="tblwrap"><table>
       <thead><tr><th>Kreatif</th><th>Hafta</th><th>Winner hafta</th><th>Satış</th>${finCols?"<th>Harcama</th><th>Ciro</th><th>ROAS</th><th>GPT</th>":""}<th style="text-align:left">Güncel durum</th></tr></thead>
@@ -1105,6 +1104,18 @@ function renderAllTime(el){
     </table></div>
   `;
   bindBoardFilters(el);
+  if(!canFin()) fillAvgGpt(rows.map(x=>x.code), tgpt);
+}
+// Finans görmeyenler için: sunucu (kre_avg_gpt) sadece ortalamayı döndürür, harcama/ciro gelmez
+async function fillAvgGpt(codes, demoGpt){
+  const put=v=>{ const b=$("allGpt"); if(b && b.dataset.k===key) b.textContent = v==null?"—":tl(v); };
+  const key=codes.slice().sort().join("|"), box=$("allGpt"); if(!box) return; box.dataset.k=key;
+  S.avgGpt=S.avgGpt||{};
+  if(DEMO){ put(demoGpt); return; }
+  if(key in S.avgGpt){ put(S.avgGpt[key]); return; }
+  if(!codes.length){ put(null); return; }
+  try{ const {data,error}=await sb.rpc("kre_avg_gpt",{p_codes:codes}); if(error) throw error; S.avgGpt[key]=data==null?null:+data; put(S.avgGpt[key]); }
+  catch(e){ put(null); }
 }
 function renderBoard(){
   const el = $("tabBoard");
@@ -3694,7 +3705,7 @@ async function doImport(){
       say(`   ${ok} kreatif linklendi`);
     }
     say("✅ Tamamlandı. Veriler yenileniyor…");
-    await loadAll(); S.week=data.week; renderAll();
+    S.avgGpt={}; await loadAll(); S.week=data.week; renderAll();
   }catch(e){ say("❌ Hata: "+(e.message||e)); }
 }
 
