@@ -805,7 +805,7 @@ function demoData(){
     S.kscores.push({id:uid(),day:d,rater:"M",ratee:"İ",score:_r(8,10),comment:"yardımcı oldu"},{id:uid(),day:d,rater:"İ",ratee:"M",score:_r(7,10),comment:null}); }
   S.kreq=[{id:uid(),day:_t,kind:"talep",text:"kablosuz mouse, mouse pad",by_initial:"M",by_name:"Mustafa Kemal",done:false,approved:false},{id:uid(),day:addDays(_t,-3),kind:"alisveris",text:"yüzey temizleyici, kağıt havlu, çay",amount:2200,by_initial:"İ",by_name:"İmkan",done:true,done_note:"alındı"}];
   const w1="2026-08-03", w2="2026-08-10";
-  S.weeks=[{week:w2,note:"Okula dönüş dalgası başladı; 2 yeni test."},{week:w1,note:"İlk pilot haftası."}];
+  S.weeks=[{week:w2,note:"Okula dönüş dalgası başladı; 2 yeni test.",arafta:[{code:"uz video 901-Ç",owner_initial:"C",format:"video",sales:2,impressions:5400},{code:"uz görsel 777",owner_initial:"R",format:"gorsel",sales:0,impressions:310}]},{week:w1,note:"İlk pilot haftası."}];
   S.week=w2;
   S.creatives=[
     {code:"UZB_C_CF012_VIDEO_HK023_YENI_V01_20260727", owner_initial:"C", family:"CF012", format:"video",
@@ -999,17 +999,43 @@ function bindEditButtons(root){
 
 const BOARD_COLS = [
   {key:"win",  title:"🏆 Kazananlar",  statuses:["onayli_winner","winner_adayi"], color:"var(--green)",  soft:"var(--green-s)",  drop:"onayli_winner"},
-  {key:"test", title:"🧪 Testte",      statuses:["testte","yeni","yetersiz_veri"], color:"var(--cobalt)", soft:"var(--cobalt-s)", drop:"testte"},
+  {key:"test", title:"🧪 Testte",      statuses:["testte","yeni"], color:"var(--cobalt)", soft:"var(--cobalt-s)", drop:"testte"},
   {key:"lose", title:"❌ Kaybedenler", statuses:["loser"],                        color:"var(--red)",    soft:"var(--red-s)",    drop:"loser"},
   {key:"fatg", title:"⚠️ Yorulma",     statuses:["yorulma_riski"],                color:"var(--orange)", soft:"var(--orange-s)", drop:"yorulma_riski"},
+  {key:"araf", title:"⏳ Arafta",      statuses:["yetersiz_veri"],                color:"var(--mut)",    soft:"var(--cream2)",   drop:"yetersiz_veri"},
 ];
+/* Seçili haftada gerçekten yer alan kreatifler: o haftanın sonucu olanlar + o hafta elle eklenip hiç sonucu gelmemiş olanlar.
+   (Sonucu olmayan eski kreatifler son durumlarıyla her haftada görünüyordu; board "Tüm Zamanlar"a dönüyordu.) */
+function weekCreatives(){
+  const inWk=new Set(), any=new Set();
+  S.results.forEach(r=>{ any.add(r.creative_code); if(r.week===S.week) inWk.add(r.creative_code); });
+  return S.creatives.filter(c=>inWk.has(c.code) || (!any.has(c.code) && c.first_week===S.week));
+}
+/* Arafta: o hafta reklamı dönmüş ama karar için verisi yetmeyenler. weeks.arafta içinde ayrı durur;
+   weekly_results'a yazılmaz, bu yüzden sıralama, iş hacmi ve "ilk teslim" ayı etkilenmez. */
+function araftaList(){
+  const has=new Set(S.results.filter(r=>r.week===S.week).map(r=>r.creative_code));
+  const a=S.weeks.find(w=>w.week===S.week)?.arafta;
+  return (Array.isArray(a)?a:[]).filter(x=>x&&x.code&&!has.has(x.code)).map(x=>{
+    const c=S.creatives.find(k=>k.code===x.code);
+    return {...x, ...(c?{owner_initial:c.owner_initial, co_owner:c.co_owner, format:c.format, link:c.link}:{})};
+  });
+}
+function araftaCard(x){
+  const ic = x.format==="gorsel"?"🖼":x.format==="carousel"?"🧩":"🎬";
+  return `<div class="card mini" style="background:var(--card)">
+    <div class="code" title="${esc(x.code)}">${ic} ${esc(x.code)}${x.link?` <a href="${esc(x.link)}" target="_blank" rel="noopener" style="color:var(--cobalt);font-weight:800;text-decoration:none" title="Facebook'ta aç">↗</a>`:""}</div>
+    <div class="meta">${ownBadges(x)}</div>
+    <div class="mrow"><span class="m">Satış <b>${nf.format(+x.sales||0)}</b></span><span class="m">Gösterim <b>${nf.format(+x.impressions||0)}</b></span></div>
+  </div>`;
+}
 function boardFilterChips(){
   const fchips = [["","Tümü"],["gorsel","🖼 Görsel"],["video","🎬 Video"]].map(([v,l])=>
     `<button class="fchip ${S.boardFmt===v?"on":""}" data-bf="${v}">${l}</button>`).join("");
   const ochips = ["",...Object.keys(OWNERS)].map(ov=>
     `<button class="fchip ${S.boardOwner===ov?"on":""}" data-bo="${ov}">${ov?ov+" · "+OWNERS[ov].name:"👥 Herkes"}</button>`).join("")
     + `<button class="fchip ${S.boardOwner==="?"?"on":""}" data-bo="?">? · Sahipsiz</button>`;
-  const vchips = [["hafta","📊 Bu Hafta"],["tumu","🏛 Tüm Zamanlar"]].map(([v,l])=>
+  const vchips = [["hafta","📊 Seçili Hafta"],["tumu","🏛 Tüm Zamanlar"]].map(([v,l])=>
     `<button class="fchip ${S.boardView===v?"on":""}" data-bv="${v}">${l}</button>`).join("");
   return `<div class="filters">${vchips}</div><div class="filters">${fchips}</div><div class="filters">${ochips}</div>`;
 }
@@ -1084,14 +1110,17 @@ function renderBoard(){
   const el = $("tabBoard");
   if(S.boardView==="tumu"){ renderAllTime(el); return; }
   const wk = S.weeks.find(w=>w.week===S.week);
-  let act = boardFilter(S.creatives.filter(c=>statusAtWeek(c)!=="arsiv"));
+  let act = boardFilter(weekCreatives().filter(c=>statusAtWeek(c)!=="arsiv"));
+  const araf = boardFilter(araftaList());
   const cols = BOARD_COLS.map(col=>{
     const arr = act.filter(c=>col.statuses.includes(statusAtWeek(c)));
+    const ek = col.key==="araf" ? araf : [];
     return `<div class="bcol" data-drop="${col.drop}">
-      <div class="bhead" style="background:${col.soft}"><span style="color:${col.color}">●</span> ${col.title} <span class="cnt">${arr.length}</span></div>
+      <div class="bhead" style="background:${col.soft}"><span style="color:${col.color}">●</span> ${col.title} <span class="cnt">${arr.length+ek.length}</span></div>
       <div class="bbody">
-        ${arr.map(c=>creativeCard(c,true)).join("")||`<div class="empty">Boş</div>`}
-        ${isAdmin()?`<button class="addbtn" data-add="${col.drop}">＋ Kreatif ekle</button>`:""}
+        ${col.key==="araf"?`<div class="mini" style="color:var(--mut)">Reklamı döndü, karar için verisi henüz az.</div>`:""}
+        ${(arr.map(c=>creativeCard(c,true)).join("")+ek.map(araftaCard).join(""))||`<div class="empty">Boş</div>`}
+        ${isAdmin()&&col.key!=="araf"?`<button class="addbtn" data-add="${col.drop}">＋ Kreatif ekle</button>`:""}
       </div>
     </div>`;
   }).join("");
@@ -3608,6 +3637,11 @@ async function doImport(){
   try{
     say("→ Hafta kaydediliyor…");
     await sb.from("weeks").upsert({week:data.week, note:data.note||null, updated_at:new Date().toISOString()});
+    if(Array.isArray(data.arafta)){
+      say(`→ ${data.arafta.length} arafta reklam…`);
+      const {error} = await sb.from("weeks").update({arafta:data.arafta}).eq("week",data.week);
+      if(error) say("   ⚠️ Arafta kaydedilemedi, diğerleri devam ediyor: "+error.message);
+    }
     if(Array.isArray(data.creatives) && data.creatives.length){
       say(`→ ${data.creatives.length} kreatif upsert…`);
       const rows = data.creatives.map(c=>({...c, updated_at:new Date().toISOString()}));
