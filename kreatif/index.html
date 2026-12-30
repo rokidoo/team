@@ -1335,9 +1335,20 @@ function aylikVideoSiralama(ym){
   let wd=0; for(let d=first; d<=upto; d=addDays(d,1)) if(dow(d)!==0) wd++;
   const un=new Set(S.kreRoles?.unrated||[]); const KR=S.krank?.[ym];
   rows.forEach(r=>{
+    r.pUretim = !r.lead ? (r.teslim/maxT)*100 : r.lead.u<0.1 ? null : Math.min(100, (r.teslim/r.lead.u)/maxT*100);
+  });
+  // yönetimin aya özel üretim ayarı (kre_settings.roles.uretim = {"YYYY-MM":{harf:"ort"}}): puan, sıralamadaki (≥4 karar)
+  // diğer videocuların üretim puanı ortalamasına çekilir; kendi puanı ortalamadan yüksekse kendi puanı kalır
+  rows.forEach(r=>{
+    if(S.kreRoles?.uretim?.[ym]?.[r.o]!=="ort") return;
+    const dg=rows.filter(x=>x.o!==r.o && !x.lead && x.dec>=4);
+    if(!dg.length) return;
+    const ort=dg.reduce((a,x)=>a+(x.teslim/maxT)*100,0)/dg.length;
+    if(r.pUretim==null || ort>r.pUretim){ r.uretimOrt=true; r.pUretim=ort; }
+  });
+  rows.forEach(r=>{
     const D=S.kdaily.filter(x=>x.initial===r.o&&x.day>=first&&x.day<=upto);
     const ins=D.map(x=>mins(x.in_time)).filter(x=>x!=null);
-    r.pUretim = !r.lead ? (r.teslim/maxT)*100 : r.lead.u<0.1 ? null : Math.min(100, (r.teslim/r.lead.u)/maxT*100);
     r.pOran   = ((r.rate||0)/maxR)*100;
     // hafta içi; Aralık 2026'dan itibaren çıkışı yazılmayan gün doldurmada yarım, zamanında = tam gün (giriş ≤09:10, çıkış ≥17:50)
     const DW=D.filter(x=>dow(x.day)!==0), WK=DW.filter(x=>x.in_time);
@@ -1393,7 +1404,7 @@ function renderAylik(){
         <div class="tstat"><b>${nf1.format(r.puan)}</b><span>Puan</span></div>
       </div>
       <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-        <span style="background:var(--cream2);border:var(--b2);border-radius:9px;padding:4px 10px;font-size:.7rem;font-weight:700">📦 Üretim puanı <b class="mono">${r.pUretim==null?"—":nf1.format(r.pUretim)}</b></span>
+        <span style="background:var(--cream2);border:var(--b2);border-radius:9px;padding:4px 10px;font-size:.7rem;font-weight:700">📦 Üretim puanı <b class="mono">${r.pUretim==null?"—":nf1.format(r.pUretim)}</b>${r.uretimOrt&&kreAdmin()?" · ekip ortalaması":""}</span>
         <span style="background:var(--cream2);border:var(--b2);border-radius:9px;padding:4px 10px;font-size:.7rem;font-weight:700">🎯 Oran puanı <b class="mono">${nf1.format(r.pOran)}</b></span>
         ${kreAdmin()?`<span style="background:var(--cream2);border:var(--b2);border-radius:9px;padding:4px 10px;font-size:.7rem;font-weight:700">⭐ Ekip puanı <b class="mono">${r.pEkip==null?"—":nf1.format(r.pEkip)}</b></span>`:""}
         <span style="background:var(--cream2);border:var(--b2);border-radius:9px;padding:4px 10px;font-size:.7rem;font-weight:700">📝 Doldurma <b class="mono">%${Math.round(r.pDold)}</b></span>
